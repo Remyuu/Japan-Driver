@@ -96,6 +96,8 @@ python3 scripts/build_app_font.py 'NotoSansJP[wght].ttf'
 公钥验证 Token，并只按验签结果中的 `uid` 读取或保存进度、收藏、评论和答题记录。
 客户端传入的用户 ID 不参与服务端数据归属判断。
 
+每次上传都会替换该用户的整份数据。因此客户端必须先读取到云端数据，才能修改和上传；读取失败时会自动重试，期间不会上传。所有修改都要经过 `ProgressController._update`，不要直接基于空数据保存。上传失败的修改会保留在页面里，稍后自动重试。
+
 第一次读取不到云端数据时，客户端会将旧版 SharedPreferences 中当前帐号的
 数据上传到后端，成功后删除旧本地副本。
 
@@ -116,6 +118,22 @@ python3 scripts/build_app_font.py 'NotoSansJP[wght].ttf'
   --release \
   --base-href /jp-driver/ \
   --dart-define-from-file=.firebase-config.json
+```
+
+### 猴子测试
+
+`test/monkey_test.dart` 会随机点击、滑动、返回、刷新、调整窗口、断网和重连，并检查有没有报错、卡住的页面、重复打开的页面，以及云端学习记录有没有丢失。`flutter test` 只运行 8 个随机种子，改动练习或进度保存的代码后可以多跑一些：
+
+```bash
+flutter test test/monkey_test.dart --dart-define=MONKEY_SEEDS=100
+```
+
+失败信息会给出种子编号和最后几步操作。同一个种子每次操作都相同，可以这样重现：
+
+```bash
+flutter test test/monkey_test.dart \
+  --dart-define=MONKEY_FIRST_SEED=<种子编号> --dart-define=MONKEY_SEEDS=1 \
+  --dart-define=MONKEY_STEPS=<当时的步数>
 ```
 
 翻译功能配置参见 [translation_backend.md](translation_backend.md)。当前实现不使用 Firebase Functions；翻译结果缓存在当前浏览器本地。

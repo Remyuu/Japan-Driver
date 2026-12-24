@@ -186,7 +186,12 @@ class LiquidDialogPanel extends StatelessWidget {
           padding: padding,
           strong: true,
           enableBlur: true,
-          child: child,
+          // On a small screen, such as a phone on its side, the content is
+          // taller than the dialog.
+          child: Material(
+            type: MaterialType.transparency,
+            child: SingleChildScrollView(child: child),
+          ),
         ),
       ),
     );

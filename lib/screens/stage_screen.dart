@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../account_access.dart';
 import '../design/liquid_glass.dart';
@@ -143,7 +142,7 @@ class _StageMenuContent extends ConsumerWidget {
                                   showAccountDialog(context, ref);
                                   return;
                                 }
-                                context.push(
+                                context.pushOnce(
                                   '/stage/${config.id}/${section.id}',
                                 );
                               },
@@ -383,7 +382,7 @@ class _StageDetailContent extends StatelessWidget {
                     rangeStep: null,
                   )
               ? onAccountRequired
-              : () => context.push(
+              : () => context.pushOnce(
                   '/practice/${summary.id}?workbook=${workbook.number}&mode=$feedbackMode&stage=${config.id}&section=${section.id}',
                 ),
         ),
@@ -405,7 +404,7 @@ class _StageDetailContent extends StatelessWidget {
               : null,
           isLocked: !canTrackProgress,
           onTap: canTrackProgress
-              ? () => context.push(
+              ? () => context.pushOnce(
                   '/practice/${summary.id}?chapter=${chapter.number}&mode=instant&stage=${config.id}&section=${section.id}',
                 )
               : onAccountRequired,
@@ -430,7 +429,7 @@ class _StageDetailContent extends StatelessWidget {
             : null,
         isLocked: !canTrackProgress,
         onTap: canTrackProgress
-            ? () => context.push(
+            ? () => context.pushOnce(
                 '/practice/${summary.id}?rangeStep=${config.rangeStep}&mode=instant&stage=${config.id}&section=${section.id}',
               )
             : onAccountRequired,

@@ -2,11 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../design/liquid_glass.dart';
-import '../models/progress_store.dart';
 import '../models/question_bank.dart';
 import '../providers.dart';
 import '../question_stage.dart';
 import '../widgets/account_gate.dart';
+import '../widgets/progress_gate.dart';
 import 'practice_screen.dart';
 
 class FavoritesScreen extends ConsumerStatefulWidget {
@@ -19,9 +19,9 @@ class FavoritesScreen extends ConsumerStatefulWidget {
 }
 
 class _FavoritesScreenState extends ConsumerState<FavoritesScreen> {
-  /// Every favorite seen since the screen opened. Removing a favorite must not
-  /// change the query, because a reload would reset the practice position.
-  Set<String> _queriedIds = const {};
+  /// The favorites when the screen opened. A question stays in the session when
+  /// its favorite is removed, because the answers are kept by position.
+  Set<String>? _sessionFavoriteIds;
 
   @override
   Widget build(BuildContext context) {
@@ -46,6 +46,7 @@ class _FavoritesScreenState extends ConsumerState<FavoritesScreen> {
       );
     }
     if (userAsync.value == null) {
+      _sessionFavoriteIds = null;
       return Scaffold(
         appBar: AppBar(title: Text(title)),
         body: LiquidBackground(
@@ -67,19 +68,24 @@ class _FavoritesScreenState extends ConsumerState<FavoritesScreen> {
     }
 
     final progressAsync = ref.watch(progressControllerProvider);
-    if (progressAsync.isLoading && !progressAsync.hasValue) {
+    if (_sessionFavoriteIds == null && progressAsync.hasError) {
+      return Scaffold(
+        appBar: AppBar(title: Text(title)),
+        body: LiquidBackground(
+          child: ProgressLoadError(error: progressAsync.error!),
+        ),
+      );
+    }
+    if (_sessionFavoriteIds == null && progressAsync.isLoading) {
       return const Scaffold(
         body: LiquidBackground(
           child: Center(child: CircularProgressIndicator()),
         ),
       );
     }
-    final progress = progressAsync.value ?? ProgressStore.empty();
-    final favoriteIds = progress.favoritesForStage(stageId);
-    if (!_queriedIds.containsAll(favoriteIds)) {
-      _queriedIds = {..._queriedIds, ...favoriteIds};
-    }
-    final query = QuestionBankQuery(questionIds: _queriedIds, stageId: stageId);
+    final favoriteIds = _sessionFavoriteIds ??= progressAsync.requireValue
+        .favoritesForStage(stageId);
+    final query = QuestionBankQuery(questionIds: favoriteIds, stageId: stageId);
     return ref
         .watch(questionBanksProvider(query))
         .when(
@@ -101,6 +107,7 @@ class _FavoritesScreenState extends ConsumerState<FavoritesScreen> {
               questions: questions,
               feedbackMode: PracticeFeedbackMode.instant,
               sessionId: 'favorites:$stageId',
+              isResumable: false,
               emptyMessage: 'お気に入りはまだありません',
             );
           },

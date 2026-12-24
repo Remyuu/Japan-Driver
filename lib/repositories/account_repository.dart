@@ -20,6 +20,7 @@ class AccountRepository {
   /// report an error. After this time the user continues as a guest, and is
   /// signed in if the scripts do arrive later.
   static const _guestFallbackDelay = Duration(seconds: 5);
+  static const _retryDelay = Duration(seconds: 15);
 
   bool get isConfigured => FirebaseBootstrap.isConfigured;
 
@@ -30,18 +31,29 @@ class AccountRepository {
       yield null;
       return;
     }
-    final initialization = FirebaseBootstrap.ensureInitialized();
-    final isSlow = await Future.any([
-      initialization.then((_) => false),
-      Future.delayed(_guestFallbackDelay, () => true),
+    var isReady = await Future.any([
+      _tryInitialize(),
+      Future.delayed(_guestFallbackDelay, () => false),
     ]);
-    if (isSlow) {
+    if (!isReady) {
       yield null;
     }
-    await initialization;
+    while (!isReady) {
+      isReady = await _tryInitialize();
+      if (!isReady) {
+        await Future<void>.delayed(_retryDelay);
+      }
+    }
     yield* FirebaseAuth.instance.authStateChanges().map((user) {
       return user == null ? null : AccountUser.fromFirebase(user);
     });
+  }
+
+  static Future<bool> _tryInitialize() {
+    return FirebaseBootstrap.ensureInitialized().then(
+      (_) => true,
+      onError: (_) => false,
+    );
   }
 
   Future<void> signInWithGoogle() async {

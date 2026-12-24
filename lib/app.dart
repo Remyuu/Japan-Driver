@@ -13,9 +13,12 @@ import 'screens/records_screen.dart';
 import 'screens/stage_screen.dart';
 import 'screens/stats_screen.dart';
 
-final routerProvider = Provider<GoRouter>((ref) {
+final routerProvider = Provider<GoRouter>((ref) => createRouter());
+
+GoRouter createRouter([String? initialLocation]) {
   GoRouter.optionURLReflectsImperativeAPIs = true;
   return GoRouter(
+    initialLocation: initialLocation,
     routes: [
       GoRoute(
         path: '/',
@@ -100,7 +103,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
     ],
   );
-});
+}
 
 class JapanDriverApp extends ConsumerWidget {
   const JapanDriverApp({super.key});
