@@ -70,6 +70,24 @@ cp .firebase-config.example.json .firebase-config.json
 
 每个 `subquestions` 元素必须包含 `text`、`ruby_html` 和 `answer`。修改或重新抓取题库后，应运行 `flutter test`；题库测试会检查全部 157 条场景题均包含 3 个小问，避免抓取结果再次退化成单一 ○/×。
 
+### 中文译文
+
+全部题目的中文译文保存在 `scraped/translations_zh_full.json`，和题库一样不提交到 Git。运行以下命令，把译文写入 7 个题库 JSON 的 `question_zh`、`explanation_zh` 和 `subquestions[].text_zh`：
+
+```bash
+python3 scripts/apply_chinese_translations.py
+```
+
+重新抓取题库后需要再运行一次。脚本可以重复运行，不会修改日文原文和答案。译文按题目 ID 对应，并核对日文原文；原文有变化的题目不会套用旧译文，而是列出来等待重新翻译。只想检查、不写入时加 `--check`。
+
+修改译文时，编辑 `translations_zh_full.json` 后重新运行脚本，不要直接改题库 JSON。
+
+脚本的测试：
+
+```bash
+python3 scripts/test_apply_chinese_translations.py
+```
+
 ## 用户数据后端
 
 登录后，客户端通过 `Authorization: Bearer <Firebase ID Token>` 调用
