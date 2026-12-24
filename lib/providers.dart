@@ -172,14 +172,21 @@ class SettingsController extends AsyncNotifier<AppSettings> {
 
 class ProgressController extends AsyncNotifier<ProgressStore> {
   static const _uploadDebounce = Duration(milliseconds: 900);
+  static const _refreshTimeout = Duration(seconds: 15);
+  static const _maxConflicts = 5;
+  static final _random = math.Random();
 
   String? _userId;
   Timer? _uploadTimer;
-  Future<void> _lastUpload = Future<void>.value();
+  Future<void> _lastRequest = Future<void>.value();
   int _failedUploads = 0;
 
-  /// The store that the server has, so that it is not uploaded again.
-  ProgressStore? _uploadedStore;
+  /// The last version from the server that the progress in the app contains.
+  ServerProgress? _server;
+
+  /// The stores of the uploads without a response, by save id. The server may
+  /// have saved them.
+  final Map<String, ProgressStore> _unconfirmedSaves = {};
 
   @override
   Future<ProgressStore> build() async {
@@ -187,11 +194,13 @@ class ProgressController extends AsyncNotifier<ProgressStore> {
     final ref = this.ref;
     final repository = ref.watch(progressRepositoryProvider);
     _userId = null;
-    _uploadedStore = null;
+    _server = null;
+    _unconfirmedSaves.clear();
     _failedUploads = 0;
-    // The browser may discard a hidden page, so do not wait for the timer.
     final lifecycle = AppLifecycleListener(
+      // The browser may discard a hidden page, so do not wait for the timer.
       onHide: () => unawaited(uploadPendingChanges().catchError((_) {})),
+      onResume: () => unawaited(_refresh().catchError((_) {})),
     );
     ref.onDispose(() {
       _uploadTimer?.cancel();
@@ -205,19 +214,20 @@ class ProgressController extends AsyncNotifier<ProgressStore> {
     if (userId == null) {
       return ProgressStore.empty();
     }
-    final store = await repository.load(userId);
+    final server = await repository.load(userId);
     if (ref.mounted) {
       _userId = userId;
-      _uploadedStore = store;
+      _server = server;
     }
-    return store;
+    return server.store;
   }
 
   /// Applies [change] to the progress and uploads the result.
   ///
   /// Every upload replaces the whole document on the server. A change must
   /// therefore wait until the progress has loaded, or the upload would delete
-  /// everything that was not loaded yet.
+  /// everything that was not loaded yet. If another device saved in the
+  /// meantime, the server refuses the upload and the changes are merged first.
   ///
   /// If the upload fails, the change stays in the app and is uploaded again
   /// later. With [inBackground] this returns without waiting for the upload,
@@ -253,30 +263,94 @@ class ProgressController extends AsyncNotifier<ProgressStore> {
     _uploadTimer = Timer(delay, () => unawaited(_upload().catchError((_) {})));
   }
 
-  /// Uploads the newest progress after the uploads that already run.
+  /// Runs [action] after the requests that already run. The action gets a test
+  /// for whether the page and the user are still the same.
+  Future<void> _enqueue(
+    Future<void> Function(String userId, bool Function() isCurrent) action,
+  ) {
+    final userId = _userId;
+    bool isCurrent() => ref.mounted && userId == _userId;
+    return _lastRequest = _lastRequest.catchError((_) {}).then((_) async {
+      if (userId != null && isCurrent()) {
+        await action(userId, isCurrent);
+      }
+    });
+  }
+
+  /// Uploads the newest progress.
   Future<void> _upload() {
     _uploadTimer?.cancel();
-    final userId = _userId;
-    return _lastUpload = _lastUpload.catchError((_) {}).then((_) async {
-      if (!ref.mounted || userId == null || userId != _userId) {
-        return;
-      }
-      final store = state.requireValue;
-      if (identical(store, _uploadedStore)) {
-        return;
-      }
+    return _enqueue((userId, isCurrent) async {
       try {
-        await ref.read(progressRepositoryProvider).save(userId, store);
-        if (userId == _userId) {
-          _uploadedStore = store;
-          _failedUploads = 0;
-        }
+        await _save(isCurrent);
       } catch (_) {
-        if (ref.mounted && userId == _userId) {
+        if (isCurrent()) {
           _failedUploads += 1;
           _scheduleUpload(Duration(seconds: 2 << math.min(_failedUploads, 6)));
         }
         rethrow;
+      }
+    });
+  }
+
+  Future<void> _save(bool Function() isCurrent) async {
+    final repository = ref.read(progressRepositoryProvider);
+    for (var conflicts = 0; ; conflicts += 1) {
+      final store = state.requireValue;
+      if (identical(store, _server?.store)) {
+        return;
+      }
+      final saveId =
+          '${DateTime.now().millisecondsSinceEpoch}-${_random.nextInt(1 << 30)}';
+      _unconfirmedSaves[saveId] = store;
+      try {
+        final saved = await repository.save(
+          store,
+          saveId: saveId,
+          base: _server,
+        );
+        if (isCurrent()) {
+          _server = saved;
+          _unconfirmedSaves.clear();
+          _failedUploads = 0;
+        }
+        return;
+      } on ProgressConflictException catch (conflict) {
+        if (!isCurrent()) {
+          return;
+        }
+        _mergeFromServer(conflict.current);
+        if (conflicts == _maxConflicts) {
+          rethrow;
+        }
+      }
+    }
+  }
+
+  /// Adds what other devices saved to the progress in the app.
+  void _mergeFromServer(ServerProgress current) {
+    // If the server took a save whose response got lost, the changes in that
+    // save must not count twice.
+    final base = current.saveIds
+        .map((saveId) => _unconfirmedSaves[saveId])
+        .nonNulls
+        .firstOrNull;
+    state = AsyncData(
+      state.requireValue.merge(current.store, base: base ?? _server!.store),
+    );
+    _server = current;
+    _unconfirmedSaves.clear();
+  }
+
+  /// Gets what other devices saved while this page was not in use.
+  Future<void> _refresh() {
+    return _enqueue((userId, isCurrent) async {
+      final current = await ref
+          .read(progressRepositoryProvider)
+          .load(userId)
+          .timeout(_refreshTimeout);
+      if (isCurrent() && current.updatedAt != _server?.updatedAt) {
+        _mergeFromServer(current);
       }
     });
   }
