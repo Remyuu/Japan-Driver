@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../design/liquid_glass.dart';
 import '../models/progress_store.dart';
+import '../navigation_transitions.dart';
 import '../providers.dart';
 import '../widgets/account_gate.dart';
 import '../widgets/app_settings_button.dart';
@@ -23,7 +23,7 @@ class HomeScreen extends ConsumerWidget {
         showAccountDialog(context, ref);
         return;
       }
-      context.push('/favorites/$stageId');
+      context.pushOnce('/favorites/$stageId');
     }
 
     void openWrongReview() {
@@ -31,7 +31,7 @@ class HomeScreen extends ConsumerWidget {
         showAccountDialog(context, ref);
         return;
       }
-      context.push('/review/wrong');
+      context.pushOnce('/review/wrong');
     }
 
     return Scaffold(
@@ -41,7 +41,7 @@ class HomeScreen extends ConsumerWidget {
           const AppSettingsButton(),
           IconButton(
             tooltip: '統計',
-            onPressed: () => context.push('/stats'),
+            onPressed: () => context.pushOnce('/stats'),
             icon: const Icon(Icons.bar_chart_rounded),
           ),
           const AccountButton(),
@@ -61,8 +61,10 @@ class HomeScreen extends ConsumerWidget {
                     _DashboardHero(
                       progress: progress,
                       hasAccount: hasAccount,
-                      onKarimenPractice: () => context.push('/stage/karimen'),
-                      onSotsukenPractice: () => context.push('/stage/sotsuken'),
+                      onKarimenPractice: () =>
+                          context.pushOnce('/stage/karimen'),
+                      onSotsukenPractice: () =>
+                          context.pushOnce('/stage/sotsuken'),
                       onWrongReview: openWrongReview,
                     ),
                     const SizedBox(height: 18),
@@ -79,7 +81,7 @@ class HomeScreen extends ConsumerWidget {
                       progressText: hasAccount
                           ? 'お気に入り ${progress.favoritesForStage('karimen').length}問'
                           : '第1回はゲストでも利用できます',
-                      onTap: () => context.push('/stage/karimen'),
+                      onTap: () => context.pushOnce('/stage/karimen'),
                     ),
                     const SizedBox(height: 12),
                     _StageEntryCard(
@@ -90,7 +92,7 @@ class HomeScreen extends ConsumerWidget {
                       progressText: hasAccount
                           ? 'お気に入り ${progress.favoritesForStage('sotsuken').length}問'
                           : '第1回はゲストでも利用できます',
-                      onTap: () => context.push('/stage/sotsuken'),
+                      onTap: () => context.pushOnce('/stage/sotsuken'),
                     ),
                     const SizedBox(height: 18),
                     const LiquidSectionLabel(
@@ -125,7 +127,7 @@ class HomeScreen extends ConsumerWidget {
                               : '連携後',
                           icon: Icons.fact_check_outlined,
                           color: LiquidColors.sky,
-                          onTap: () => context.push('/records'),
+                          onTap: () => context.pushOnce('/records'),
                         ),
                         _QuickActionTile(
                           title: '統計',
@@ -134,7 +136,7 @@ class HomeScreen extends ConsumerWidget {
                               : '連携後',
                           icon: Icons.bar_chart_rounded,
                           color: LiquidColors.primary,
-                          onTap: () => context.push('/stats'),
+                          onTap: () => context.pushOnce('/stats'),
                         ),
                       ],
                     ),
@@ -299,7 +301,6 @@ class _StageEntryCard extends StatelessWidget {
     return LiquidGlass(
       onTap: onTap,
       padding: const EdgeInsets.all(16),
-      enableBlur: false,
       child: Row(
         children: [
           LiquidIconBadge(icon: icon, color: color),
@@ -380,7 +381,6 @@ class _QuickActionTile extends StatelessWidget {
     return LiquidGlass(
       onTap: onTap,
       padding: const EdgeInsets.all(14),
-      enableBlur: false,
       child: Row(
         children: [
           LiquidIconBadge(icon: icon, color: color, size: 38),

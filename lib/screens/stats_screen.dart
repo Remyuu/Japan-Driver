@@ -7,6 +7,7 @@ import '../navigation_transitions.dart';
 import '../providers.dart';
 import '../widgets/account_gate.dart';
 import '../widgets/app_settings_button.dart';
+import '../widgets/progress_gate.dart';
 
 class StatsScreen extends ConsumerWidget {
   const StatsScreen({super.key});
@@ -16,13 +17,6 @@ class StatsScreen extends ConsumerWidget {
     final userAsync = ref.watch(accountUserProvider);
     final user = userAsync.value;
     final banksAsync = ref.watch(questionBankSummariesProvider);
-    final progress = ref
-        .watch(progressControllerProvider)
-        .when(
-          data: (store) => store,
-          error: (error, stackTrace) => ProgressStore.empty(),
-          loading: ProgressStore.empty,
-        );
 
     return Scaffold(
       appBar: AppBar(
@@ -52,8 +46,10 @@ class StatsScreen extends ConsumerWidget {
                 ),
               )
             : banksAsync.when(
-                data: (banks) =>
-                    _StatsContent(banks: banks, progress: progress),
+                data: (banks) => ProgressGate(
+                  builder: (context, progress) =>
+                      _StatsContent(banks: banks, progress: progress),
+                ),
                 loading: () => const Center(child: CircularProgressIndicator()),
                 error: (error, stackTrace) => Center(child: Text('$error')),
               ),
@@ -240,7 +236,6 @@ class _BankProgress extends StatelessWidget {
 
     return LiquidGlass(
       padding: const EdgeInsets.all(16),
-      enableBlur: false,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

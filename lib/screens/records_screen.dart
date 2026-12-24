@@ -1,12 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../design/liquid_glass.dart';
 import '../models/answer_choice.dart';
 import '../models/app_settings.dart';
 import '../models/practice_record.dart';
-import '../models/progress_store.dart';
 import '../models/question_bank.dart';
 import '../models/question_translation.dart';
 import '../models/translation_language.dart';
@@ -15,6 +13,7 @@ import '../providers.dart';
 import '../translation_messages.dart';
 import '../widgets/account_gate.dart';
 import '../widgets/app_settings_button.dart';
+import '../widgets/progress_gate.dart';
 import '../widgets/ruby_text.dart';
 
 class RecordsScreen extends ConsumerWidget {
@@ -24,13 +23,6 @@ class RecordsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final userAsync = ref.watch(accountUserProvider);
     final user = userAsync.value;
-    final progress = ref
-        .watch(progressControllerProvider)
-        .when(
-          data: (store) => store,
-          error: (error, stackTrace) => ProgressStore.empty(),
-          loading: ProgressStore.empty,
-        );
 
     return Scaffold(
       appBar: AppBar(
@@ -59,25 +51,27 @@ class RecordsScreen extends ConsumerWidget {
                   ),
                 ),
               )
-            : ListView(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
-                children: [
-                  Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 840),
-                      child: progress.records.isEmpty
-                          ? const _EmptyRecords()
-                          : Column(
-                              children: [
-                                for (final record in progress.records) ...[
-                                  _RecordCard(record: record),
-                                  const SizedBox(height: 12),
+            : ProgressGate(
+                builder: (context, progress) => ListView(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+                  children: [
+                    Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 840),
+                        child: progress.records.isEmpty
+                            ? const _EmptyRecords()
+                            : Column(
+                                children: [
+                                  for (final record in progress.records) ...[
+                                    _RecordCard(record: record),
+                                    const SizedBox(height: 12),
+                                  ],
                                 ],
-                              ],
-                            ),
+                              ),
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
       ),
     );
@@ -114,7 +108,8 @@ class _RecordDetailScreenState extends ConsumerState<RecordDetailScreen> {
   }
 
   void _loadMoreAnswers() {
-    if (!_scrollController.hasClients ||
+    if (!mounted ||
+        !_scrollController.hasClients ||
         _scrollController.position.extentAfter > 480) {
       return;
     }
@@ -152,19 +147,29 @@ class _RecordDetailScreenState extends ConsumerState<RecordDetailScreen> {
   Widget build(BuildContext context) {
     final userAsync = ref.watch(accountUserProvider);
     final user = userAsync.value;
-    final progress = ref
-        .watch(progressControllerProvider)
-        .when(
-          data: (store) => store,
-          error: (error, stackTrace) => ProgressStore.empty(),
-          loading: ProgressStore.empty,
-        );
-    final record = progress.records
+    final progressAsync = ref.watch(progressControllerProvider);
+    final record = progressAsync.value?.records
         .where((record) => record.id == widget.recordId)
         .firstOrNull;
-    final banksAsync = ref.watch(questionBanksProvider);
+    final banksAsync = ref.watch(
+      questionBanksProvider(
+        QuestionBankQuery(
+          questionIds: {
+            for (final answer
+                in record?.answers ?? const <PracticeRecordAnswer>[])
+              answer.questionId,
+          },
+          preferredBankId: record?.sessionId.split('|').first,
+        ),
+      ),
+    );
     final settings =
         ref.watch(settingsControllerProvider).value ?? AppSettings.defaults();
+    if (banksAsync.hasValue) {
+      // On a tall screen the first answers may not fill the page, and a page
+      // that cannot scroll would never load the next ones.
+      WidgetsBinding.instance.addPostFrameCallback((_) => _loadMoreAnswers());
+    }
 
     return Scaffold(
       appBar: AppBar(
@@ -193,6 +198,10 @@ class _RecordDetailScreenState extends ConsumerState<RecordDetailScreen> {
                   ),
                 ),
               )
+            : progressAsync.hasError
+            ? ProgressLoadError(error: progressAsync.error!)
+            : progressAsync.isLoading
+            ? const Center(child: CircularProgressIndicator())
             : record == null
             ? const Center(child: Text('記録が見つかりません'))
             : ListView(
@@ -248,9 +257,9 @@ class _RecordCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return LiquidGlass(
-      onTap: () => context.push('/records/${Uri.encodeComponent(record.id)}'),
+      onTap: () =>
+          context.pushOnce('/records/${Uri.encodeComponent(record.id)}'),
       padding: const EdgeInsets.all(16),
-      enableBlur: false,
       child: Row(
         children: [
           const LiquidIconBadge(
@@ -367,7 +376,6 @@ class _SavedAnswerSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     return LiquidGlass(
       padding: const EdgeInsets.all(16),
-      enableBlur: false,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -512,11 +520,9 @@ class _RecordQuestionList extends StatelessWidget {
           ),
           const SizedBox(height: 12),
         ],
-        if (visibleAnswers.length < answers.length)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 12),
-            child: Center(child: CircularProgressIndicator()),
-          ),
+        // Scrolling here adds the next answers at once. A progress indicator
+        // would repaint the page all the time, also while it is off screen.
+        if (visibleAnswers.length < answers.length) const SizedBox(height: 60),
       ],
     );
   }
@@ -584,7 +590,6 @@ class _RecordQuestionCard extends ConsumerWidget {
 
     return LiquidGlass(
       padding: const EdgeInsets.all(16),
-      enableBlur: false,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

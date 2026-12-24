@@ -24,7 +24,18 @@ class FirebaseBootstrap {
         messagingSenderId.isNotEmpty;
   }
 
-  static Future<void> initialize() async {
+  static Future<void>? _initialization;
+
+  /// Initializes Firebase on the first call. Later calls share that attempt,
+  /// and a failed attempt is retried by the next call.
+  static Future<void> ensureInitialized() {
+    return _initialization ??= _initialize().onError((error, stackTrace) {
+      _initialization = null;
+      Error.throwWithStackTrace(error!, stackTrace);
+    });
+  }
+
+  static Future<void> _initialize() async {
     if (!isConfigured || Firebase.apps.isNotEmpty) {
       return;
     }

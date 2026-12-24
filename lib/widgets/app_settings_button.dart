@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../design/liquid_glass.dart';
 import '../models/app_settings.dart';
+import '../navigation_transitions.dart';
 import '../providers.dart';
 
 class AppSettingsButton extends ConsumerWidget {
@@ -53,7 +54,7 @@ void showAppSettingsDialog(BuildContext context) {
                     ),
                     IconButton(
                       tooltip: '閉じる',
-                      onPressed: () => Navigator.of(context).pop(),
+                      onPressed: () => context.closeDialog(),
                       icon: const Icon(Icons.close_rounded),
                     ),
                   ],

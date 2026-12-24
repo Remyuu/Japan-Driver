@@ -20,17 +20,15 @@ class QuestionRepository {
     if (definition == null) {
       throw ArgumentError.value(bankId, 'bankId', 'Unknown question bank');
     }
-    final translations = await _loadTranslations();
-    return _loadBank(definition, translations: translations);
+    return _loadBank(definition, translations: _loadTranslations());
   }
 
-  Future<List<QuestionBank>> loadBanks() async {
-    final translations = await _loadTranslations();
-    final banks = <QuestionBank>[];
-    for (final definition in driverBankDefinitions) {
-      banks.add(await _loadBank(definition, translations: translations));
-    }
-    return banks;
+  Future<List<QuestionBank>> loadBanks() {
+    final translations = _loadTranslations();
+    return Future.wait([
+      for (final definition in driverBankDefinitions)
+        _loadBank(definition, translations: translations),
+    ]);
   }
 
   Future<QuestionBankSummary> loadBankSummary(String bankId) async {
@@ -86,14 +84,19 @@ class QuestionRepository {
 
   Future<QuestionBank> _loadBank(
     BankDefinition definition, {
-    required Map<String, Object?> translations,
+    required Future<Map<String, Object?>> translations,
   }) async {
-    final source = await _bundle.loadString(definition.assetPath);
+    // The parsed bank is kept by its provider, so the bundle does not need to
+    // keep the source text too.
+    final (source, translationsById) = await (
+      _bundle.loadString(definition.assetPath, cache: false),
+      translations,
+    ).wait;
     final decoded = jsonDecode(source) as Map<String, Object?>;
     return QuestionBank.fromJson(
       definition,
       decoded,
-      translations: translations,
+      translations: translationsById,
     );
   }
 }

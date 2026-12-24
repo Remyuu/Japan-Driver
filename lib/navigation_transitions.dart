@@ -22,8 +22,29 @@ Page<void> platformRoutePage(GoRouterState state, Widget child) {
   return MaterialPage<void>(key: state.pageKey, child: child);
 }
 
-extension BackNavigation on BuildContext {
+extension PageNavigation on BuildContext {
+  /// Opens [location], unless the first tap of a double tap has opened it.
+  void pushOnce(String location) {
+    final router = GoRouter.of(this);
+    if (router.state.uri != Uri.parse(location)) {
+      router.push(location);
+    }
+  }
+
+  /// Whether the page or dialog of this context is on top. After it was closed
+  /// this is false, so that a second tap does not close the page below too.
+  bool get isOnTop => ModalRoute.of(this)?.isCurrent ?? true;
+
+  void closeDialog<T>([T? result]) {
+    if (isOnTop) {
+      Navigator.of(this).pop(result);
+    }
+  }
+
   void popOrGoBack(String location) {
+    if (!isOnTop) {
+      return;
+    }
     if (canPop()) {
       pop();
       return;

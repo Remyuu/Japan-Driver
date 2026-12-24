@@ -1,4 +1,7 @@
+import 'package:flutter/foundation.dart';
+
 import '../data/bank_catalog.dart';
+import '../question_stage.dart';
 import 'answer_choice.dart';
 
 class ChapterOption implements Comparable<ChapterOption> {
@@ -66,6 +69,23 @@ class QuestionBankSummary extends QuestionIdGroupSummary {
   final List<ChapterSummary> chapters;
   final List<RangeStepSummary> rangeSteps;
 
+  /// The question ids that belong to [stageId], or all of them for null.
+  Iterable<String> questionIdsForStage(String? stageId) {
+    if (stageId == null) {
+      return questionIds;
+    }
+    if (rangeSteps.isEmpty) {
+      return stageIdForQuestion(bankId: id, rangeStep: null) == stageId
+          ? questionIds
+          : const [];
+    }
+    return [
+      for (final range in rangeSteps)
+        if (stageIdForQuestion(bankId: id, rangeStep: range.step) == stageId)
+          ...range.questionIds,
+    ];
+  }
+
   factory QuestionBankSummary.fromJson(
     BankDefinition definition,
     Map<String, Object?> json,
@@ -114,6 +134,64 @@ class QuestionBankSummary extends QuestionIdGroupSummary {
       ],
     );
   }
+}
+
+/// The questions a screen needs, when they can come from more than one bank.
+///
+/// The same question is often in several banks. [bankIds] picks the banks to
+/// load so that each question comes from the first bank that has it.
+class QuestionBankQuery {
+  const QuestionBankQuery({
+    required this.questionIds,
+    this.stageId,
+    this.preferredBankId,
+  });
+
+  final Set<String> questionIds;
+
+  /// Limits the search to the banks of one stage.
+  final String? stageId;
+
+  /// The bank to search before the others.
+  final String? preferredBankId;
+
+  List<String> bankIds(List<QuestionBankSummary> summaries) {
+    final missingIds = Set<String>.of(questionIds);
+    final candidates = [
+      ...summaries.where((bank) => bank.id == preferredBankId),
+      ...summaries.where((bank) => bank.id != preferredBankId),
+    ];
+    final result = <String>[];
+    for (final bank in candidates) {
+      if (missingIds.isEmpty) {
+        break;
+      }
+      final foundIds = bank
+          .questionIdsForStage(stageId)
+          .where(missingIds.contains)
+          .toList();
+      if (foundIds.isNotEmpty) {
+        result.add(bank.id);
+        missingIds.removeAll(foundIds);
+      }
+    }
+    return result;
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return other is QuestionBankQuery &&
+        other.stageId == stageId &&
+        other.preferredBankId == preferredBankId &&
+        setEquals(other.questionIds, questionIds);
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    stageId,
+    preferredBankId,
+    Object.hashAllUnordered(questionIds),
+  );
 }
 
 class QuestionBank {

@@ -13,9 +13,12 @@ import 'screens/records_screen.dart';
 import 'screens/stage_screen.dart';
 import 'screens/stats_screen.dart';
 
-final routerProvider = Provider<GoRouter>((ref) {
+final routerProvider = Provider<GoRouter>((ref) => createRouter());
+
+GoRouter createRouter([String? initialLocation]) {
   GoRouter.optionURLReflectsImperativeAPIs = true;
   return GoRouter(
+    initialLocation: initialLocation,
     routes: [
       GoRoute(
         path: '/',
@@ -100,7 +103,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
     ],
   );
-});
+}
 
 class JapanDriverApp extends ConsumerWidget {
   const JapanDriverApp({super.key});
@@ -121,6 +124,10 @@ class JapanDriverApp extends ConsumerWidget {
   }
 }
 
+/// The bundled Noto Sans JP subset, see pubspec.yaml. A text style without this
+/// family makes the web engine download fonts from Google.
+const _fontFamily = 'Roboto';
+
 ThemeData _buildTheme(Brightness brightness) {
   final isDark = brightness == Brightness.dark;
   final background = isDark ? const Color(0xFF101513) : LiquidColors.paper;
@@ -137,7 +144,7 @@ ThemeData _buildTheme(Brightness brightness) {
 
   return ThemeData(
     useMaterial3: true,
-    fontFamily: 'Hiragino Sans',
+    fontFamily: _fontFamily,
     pageTransitionsTheme: kIsWeb
         ? webPageTransitionsTheme
         : const PageTransitionsTheme(),
@@ -151,6 +158,7 @@ ThemeData _buildTheme(Brightness brightness) {
       foregroundColor: foreground,
       surfaceTintColor: Colors.transparent,
       titleTextStyle: TextStyle(
+        fontFamily: _fontFamily,
         color: foreground,
         fontSize: 20,
         fontWeight: FontWeight.w800,

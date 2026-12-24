@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../design/liquid_glass.dart';
+import '../navigation_transitions.dart';
 import '../providers.dart';
 
 class AccountButton extends ConsumerWidget {
@@ -105,14 +106,31 @@ Future<void> showAccountDialog(BuildContext context, WidgetRef ref) {
           Future<void> signIn() async {
             final signedIn = await _signIn(context, ref);
             if (context.mounted && signedIn) {
-              Navigator.of(context).pop();
+              context.closeDialog();
             }
           }
 
           Future<void> signOut() async {
-            await repository.signOut();
+            try {
+              await ref
+                  .read(progressControllerProvider.notifier)
+                  .uploadPendingChanges()
+                  .timeout(const Duration(seconds: 5));
+            } catch (_) {
+              // Signing out must also work without a connection.
+            }
+            try {
+              await repository.signOut();
+            } catch (error) {
+              if (context.mounted) {
+                ScaffoldMessenger.of(
+                  context,
+                ).showSnackBar(SnackBar(content: Text('$error')));
+              }
+              return;
+            }
             if (context.mounted) {
-              Navigator.of(context).pop();
+              context.closeDialog();
             }
           }
 
@@ -132,7 +150,7 @@ Future<void> showAccountDialog(BuildContext context, WidgetRef ref) {
                     ),
                     IconButton(
                       tooltip: '閉じる',
-                      onPressed: () => Navigator.of(context).pop(),
+                      onPressed: () => context.closeDialog(),
                       icon: const Icon(Icons.close_rounded),
                     ),
                   ],

@@ -95,7 +95,7 @@ class LiquidGlass extends StatelessWidget {
     this.strong = false,
     this.borderRadius = 8,
     this.tint,
-    this.enableBlur = true,
+    this.enableBlur = false,
     this.blurSigma = 10,
   });
 
@@ -105,6 +105,10 @@ class LiquidGlass extends StatelessWidget {
   final bool strong;
   final double borderRadius;
   final Color? tint;
+
+  /// Blurs what is behind the panel. This is slow, so use it only for panels
+  /// that lie over other content. Over the page background it changes nothing
+  /// that the eye can see.
   final bool enableBlur;
   final double blurSigma;
 
@@ -178,7 +182,17 @@ class LiquidDialogPanel extends StatelessWidget {
       elevation: 0,
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: maxWidth),
-        child: LiquidGlass(padding: padding, strong: true, child: child),
+        child: LiquidGlass(
+          padding: padding,
+          strong: true,
+          enableBlur: true,
+          // On a small screen, such as a phone on its side, the content is
+          // taller than the dialog.
+          child: Material(
+            type: MaterialType.transparency,
+            child: SingleChildScrollView(child: child),
+          ),
+        ),
       ),
     );
   }

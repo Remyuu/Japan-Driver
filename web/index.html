@@ -31,16 +31,52 @@
 
   <title>Japan Driver</title>
   <link rel="manifest" href="manifest.json">
+
+  <!-- Start the largest downloads now, not after the loader script has run. -->
+  <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
+  <link rel="preload" href="main.dart.js" as="script">
+  <link rel="preload" href="assets/assets/fonts/NotoSansJP-subset.woff2" as="fetch" crossorigin>
+
+  <style>
+    body { margin: 0; background: #F9FAF6; }
+    #splash {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 20px;
+      color: #65716D;
+      font: 14px -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif;
+    }
+    #splash::before {
+      content: "";
+      width: 32px;
+      height: 32px;
+      border: 3px solid rgba(8, 124, 115, 0.18);
+      border-top-color: #087C73;
+      border-radius: 50%;
+      animation: splash-spin 0.9s linear infinite;
+    }
+    @keyframes splash-spin { to { transform: rotate(360deg); } }
+  </style>
 </head>
 <body>
-  <!--
-    You can customize the "flutter_bootstrap.js" script.
-    This is useful to provide a custom configuration to the Flutter loader
-    or to give the user feedback during the initialization process.
+  <div id="splash" role="status">読み込み中…</div>
+  <script>
+    window.addEventListener('flutter-first-frame', function () {
+      document.getElementById('splash').remove();
+    }, { once: true });
+  </script>
 
-    For more details:
-    * https://docs.flutter.dev/platform-integration/web/initialization
+  <!--
+    The contents of flutter_bootstrap.js. Having them in the page saves one round
+    trip before the engine and the app start to download.
+    https://docs.flutter.dev/platform-integration/web/initialization
   -->
-  <script src="flutter_bootstrap.js" async></script>
+  <script>
+    {{flutter_bootstrap_js}}
+  </script>
 </body>
 </html>

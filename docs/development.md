@@ -60,6 +60,25 @@ cp .firebase-config.example.json .firebase-config.json
 - Git push 不会单独上传题库。
 - 在另一台电脑开发时，需要另外准备 `scraped/` 目录。
 
+### 构建时精简题库
+
+`scraped/` 里的 JSON 保留抓取到的全部字段，其中一半以上网页用不到。`pubspec.yaml` 给每个题库文件配置了 asset transformer（`bin/slim_question_bank.dart`），`flutter run`、`flutter test` 和 `flutter build` 会自动去掉这些字段和多余的 ruby 标签，不会修改 `scraped/` 里的原文件。
+
+该脚本列出的是要删除的字段。以后在题库里新增字段时会自动保留，不需要改脚本。
+
+### 内置字体
+
+Flutter Web 不能使用设备上的字体。如果应用没有自带日文字体，浏览器会在答题过程中不断从 Google Fonts 下载字体碎片，文字会延迟显示。因此仓库自带 `assets/fonts/NotoSansJP-subset.woff2`，只包含题库和界面用到的字符。
+
+字体里没有的字符（例如简体中文翻译）仍会从 Google Fonts 下载，所以新增少量题目时不必更新字体。大量新增题目后可以重新生成：
+
+```bash
+pip install fonttools brotli
+python3 scripts/build_app_font.py 'NotoSansJP[wght].ttf'
+```
+
+源字体来自 [google/fonts](https://github.com/google/fonts/tree/main/ofl/notosansjp)，许可证见 `assets/fonts/OFL.txt`。
+
 ### 多小问题型
 
 危险预测场景题在 JSON 中仍作为一个大题保存，并通过 `subquestions` 保存 3 个独立的判断小问。当前题库包含：
@@ -95,6 +114,8 @@ python3 scripts/test_apply_chinese_translations.py
 公钥验证 Token，并只按验签结果中的 `uid` 读取或保存进度、收藏、评论和答题记录。
 客户端传入的用户 ID 不参与服务端数据归属判断。
 
+每次上传都会替换该用户的整份数据。因此客户端必须先读取到云端数据，才能修改和上传；读取失败时会自动重试，期间不会上传。所有修改都要经过 `ProgressController._update`，不要直接基于空数据保存。上传失败的修改会保留在页面里，稍后自动重试。
+
 第一次读取不到云端数据时，客户端会将旧版 SharedPreferences 中当前帐号的
 数据上传到后端，成功后删除旧本地副本。
 
@@ -115,6 +136,22 @@ python3 scripts/test_apply_chinese_translations.py
   --release \
   --base-href /jp-driver/ \
   --dart-define-from-file=.firebase-config.json
+```
+
+### 猴子测试
+
+`test/monkey_test.dart` 会随机点击、滑动、返回、刷新、调整窗口、断网和重连，并检查有没有报错、卡住的页面、重复打开的页面，以及云端学习记录有没有丢失。`flutter test` 只运行 8 个随机种子，改动练习或进度保存的代码后可以多跑一些：
+
+```bash
+flutter test test/monkey_test.dart --dart-define=MONKEY_SEEDS=100
+```
+
+失败信息会给出种子编号和最后几步操作。同一个种子每次操作都相同，可以这样重现：
+
+```bash
+flutter test test/monkey_test.dart \
+  --dart-define=MONKEY_FIRST_SEED=<种子编号> --dart-define=MONKEY_SEEDS=1 \
+  --dart-define=MONKEY_STEPS=<当时的步数>
 ```
 
 翻译功能配置参见 [translation_backend.md](translation_backend.md)。当前实现不使用 Firebase Functions；翻译结果缓存在当前浏览器本地。
