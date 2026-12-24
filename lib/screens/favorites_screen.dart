@@ -9,13 +9,23 @@ import '../question_stage.dart';
 import '../widgets/account_gate.dart';
 import 'practice_screen.dart';
 
-class FavoritesScreen extends ConsumerWidget {
+class FavoritesScreen extends ConsumerStatefulWidget {
   const FavoritesScreen({super.key, required this.stageId});
 
   final String stageId;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<FavoritesScreen> createState() => _FavoritesScreenState();
+}
+
+class _FavoritesScreenState extends ConsumerState<FavoritesScreen> {
+  /// Every favorite seen since the screen opened. Removing a favorite must not
+  /// change the query, because a reload would reset the practice position.
+  Set<String> _queriedIds = const {};
+
+  @override
+  Widget build(BuildContext context) {
+    final stageId = widget.stageId;
     final title = switch (stageId) {
       'karimen' => '仮免のお気に入り',
       'sotsuken' => '本免のお気に入り',
@@ -56,11 +66,22 @@ class FavoritesScreen extends ConsumerWidget {
       );
     }
 
-    final progress =
-        ref.watch(progressControllerProvider).value ?? ProgressStore.empty();
+    final progressAsync = ref.watch(progressControllerProvider);
+    if (progressAsync.isLoading && !progressAsync.hasValue) {
+      return const Scaffold(
+        body: LiquidBackground(
+          child: Center(child: CircularProgressIndicator()),
+        ),
+      );
+    }
+    final progress = progressAsync.value ?? ProgressStore.empty();
     final favoriteIds = progress.favoritesForStage(stageId);
+    if (!_queriedIds.containsAll(favoriteIds)) {
+      _queriedIds = {..._queriedIds, ...favoriteIds};
+    }
+    final query = QuestionBankQuery(questionIds: _queriedIds, stageId: stageId);
     return ref
-        .watch(questionBanksProvider)
+        .watch(questionBanksProvider(query))
         .when(
           data: (banks) {
             final byId = <String, DriverQuestion>{};

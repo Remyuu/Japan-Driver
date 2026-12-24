@@ -30,9 +30,16 @@ final questionRepositoryProvider = Provider<QuestionRepository>((ref) {
   return const QuestionRepository();
 });
 
-final questionBanksProvider = FutureProvider<List<QuestionBank>>((ref) async {
-  return ref.watch(questionRepositoryProvider).loadBanks();
-});
+/// The banks that hold the questions of a [QuestionBankQuery]. Each bank is
+/// loaded once and shared with [questionBankProvider].
+final questionBanksProvider = FutureProvider.autoDispose
+    .family<List<QuestionBank>, QuestionBankQuery>((ref, query) async {
+      final summaries = await ref.watch(questionBankSummariesProvider.future);
+      return Future.wait([
+        for (final bankId in query.bankIds(summaries))
+          ref.watch(questionBankProvider(bankId).future),
+      ]);
+    });
 
 final questionBankProvider = FutureProvider.family<QuestionBank, String>((
   ref,
@@ -275,13 +282,18 @@ class ProgressController extends AsyncNotifier<ProgressStore> {
     await _save(next);
   }
 
-  Future<void> saveDraft(PracticeDraft draft) async {
+  /// With [debounceRemoteSave], drafts saved in quick succession are uploaded
+  /// once, because every upload sends the whole progress store.
+  Future<void> saveDraft(
+    PracticeDraft draft, {
+    bool debounceRemoteSave = false,
+  }) async {
     if ((ref.read(accountUserProvider).value?.id ?? _userId) == null) {
       return;
     }
     final current = state.value ?? ProgressStore.empty();
     final next = current.saveDraft(draft);
-    await _save(next);
+    await _save(next, debounceRemoteSave: debounceRemoteSave);
   }
 
   Future<void> removeDraft(String sessionId) async {

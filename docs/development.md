@@ -60,6 +60,25 @@ cp .firebase-config.example.json .firebase-config.json
 - Git push 不会单独上传题库。
 - 在另一台电脑开发时，需要另外准备 `scraped/` 目录。
 
+### 构建时精简题库
+
+`scraped/` 里的 JSON 保留抓取到的全部字段，其中一半以上网页用不到。`pubspec.yaml` 给每个题库文件配置了 asset transformer（`bin/slim_question_bank.dart`），`flutter run`、`flutter test` 和 `flutter build` 会自动去掉这些字段和多余的 ruby 标签，不会修改 `scraped/` 里的原文件。
+
+该脚本列出的是要删除的字段。以后在题库里新增字段时会自动保留，不需要改脚本。
+
+### 内置字体
+
+Flutter Web 不能使用设备上的字体。如果应用没有自带日文字体，浏览器会在答题过程中不断从 Google Fonts 下载字体碎片，文字会延迟显示。因此仓库自带 `assets/fonts/NotoSansJP-subset.woff2`，只包含题库和界面用到的字符。
+
+字体里没有的字符（例如简体中文翻译）仍会从 Google Fonts 下载，所以新增少量题目时不必更新字体。大量新增题目后可以重新生成：
+
+```bash
+pip install fonttools brotli
+python3 scripts/build_app_font.py 'NotoSansJP[wght].ttf'
+```
+
+源字体来自 [google/fonts](https://github.com/google/fonts/tree/main/ofl/notosansjp)，许可证见 `assets/fonts/OFL.txt`。
+
 ### 多小问题型
 
 危险预测场景题在 JSON 中仍作为一个大题保存，并通过 `subquestions` 保存 3 个独立的判断小问。当前题库包含：

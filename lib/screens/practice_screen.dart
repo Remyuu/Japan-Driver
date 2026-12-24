@@ -103,6 +103,8 @@ class PracticeScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // Watched first, so that the bank loads while the sign-in state does.
+    final bankAsync = ref.watch(questionBankProvider(bankId));
     final userAsync = ref.watch(accountUserProvider);
     if (userAsync.isLoading) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
@@ -139,14 +141,6 @@ class PracticeScreen extends ConsumerWidget {
         ),
       );
     }
-    final bankAsync = ref.watch(questionBankProvider(bankId));
-    final progress = ref
-        .watch(progressControllerProvider)
-        .when(
-          data: (store) => store,
-          error: (error, stackTrace) => ProgressStore.empty(),
-          loading: ProgressStore.empty,
-        );
 
     return bankAsync.when(
       data: (bank) {
@@ -196,7 +190,12 @@ class PracticeScreen extends ConsumerWidget {
           questions: questions,
           feedbackMode: feedbackMode,
           sessionId: sessionId,
-          initialDraft: progress.drafts[sessionId],
+          // The runner uses the draft only when it starts, so this does not
+          // watch the progress, which changes with every answer.
+          initialDraft: ref
+              .read(progressControllerProvider)
+              .value
+              ?.drafts[sessionId],
           stageId: stageId,
           stageSectionId: stageSectionId,
           emptyMessage: '問題がありません',
@@ -223,7 +222,6 @@ class _WrongReviewScreenState extends ConsumerState<WrongReviewScreen> {
   Widget build(BuildContext context) {
     final userAsync = ref.watch(accountUserProvider);
     final user = userAsync.value;
-    final banksAsync = ref.watch(questionBanksProvider);
     final progressAsync = ref.watch(progressControllerProvider);
 
     if (userAsync.isLoading ||
@@ -256,6 +254,13 @@ class _WrongReviewScreenState extends ConsumerState<WrongReviewScreen> {
       );
     }
     final progress = progressAsync.value ?? ProgressStore.empty();
+    final sessionWrongIds = _sessionWrongIds ??=
+        (progress.wrongQuestionIds.toList()..sort());
+    final banksAsync = ref.watch(
+      questionBanksProvider(
+        QuestionBankQuery(questionIds: sessionWrongIds.toSet()),
+      ),
+    );
 
     return banksAsync.when(
       data: (banks) {
@@ -265,8 +270,6 @@ class _WrongReviewScreenState extends ConsumerState<WrongReviewScreen> {
             byId.putIfAbsent(question.canonicalId, () => question);
           }
         }
-        final sessionWrongIds = _sessionWrongIds ??=
-            (progress.wrongQuestionIds.toList()..sort());
         final wrongQuestions = [
           for (final id in sessionWrongIds)
             if (byId[id] != null) byId[id]!,
@@ -340,7 +343,10 @@ class _QuestionPracticeRunnerState extends ConsumerState<QuestionPracticeRunner>
   Timer? _timer;
   Timer? _draftAutosaveTimer;
   late final AnimationController _examResultController;
-  int? _remainingSeconds;
+
+  /// Only the timer badge listens to this, so that a tick does not rebuild the
+  /// whole page.
+  final ValueNotifier<int?> _remainingSeconds = ValueNotifier(null);
   _PracticeDetailMode _detailMode = _PracticeDetailMode.explanation;
 
   @override
@@ -370,13 +376,12 @@ class _QuestionPracticeRunnerState extends ConsumerState<QuestionPracticeRunner>
             if (entry.value.isNotEmpty)
               entry.key: Map<int, AnswerChoice>.of(entry.value),
         });
-        _remainingSeconds = remainingSeconds;
+        _remainingSeconds.value = remainingSeconds;
       }
     }
     if (_isExam) {
-      _remainingSeconds ??= _examDurationSeconds;
-      if (_remainingSeconds! <= 0) {
-        _remainingSeconds = _examDurationSeconds;
+      if ((_remainingSeconds.value ?? 0) <= 0) {
+        _remainingSeconds.value = _examDurationSeconds;
       }
       _startTimer();
       unawaited(_saveExamDraft());
@@ -390,8 +395,39 @@ class _QuestionPracticeRunnerState extends ConsumerState<QuestionPracticeRunner>
       unawaited(_saveExamDraft());
     }
     _timer?.cancel();
+    _remainingSeconds.dispose();
     _examResultController.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _precacheUpcomingImages();
+  }
+
+  /// Loads the explanation images of this question and the images of the next
+  /// one, so that they show at once.
+  void _precacheUpcomingImages() {
+    final paths = [
+      ...?widget.questions.elementAtOrNull(_index)?.explanationImageAssetPaths,
+      ...?widget.questions.elementAtOrNull(_index + 1)?.questionImageAssetPaths,
+    ];
+    for (final path in paths) {
+      unawaited(
+        precacheImage(
+          AssetImage(path),
+          context,
+          // The image widget shows its own fallback for a missing file.
+          onError: (error, stackTrace) {},
+        ),
+      );
+    }
+  }
+
+  void _goToQuestion(int index) {
+    setState(() => _index = index);
+    _precacheUpcomingImages();
   }
 
   DriverQuestion? get _currentQuestion {
@@ -453,7 +489,7 @@ class _QuestionPracticeRunnerState extends ConsumerState<QuestionPracticeRunner>
     )) {
       return;
     }
-    setState(() => _index = answeredIndex + 1);
+    _goToQuestion(answeredIndex + 1);
   }
 
   Future<void> _saveExamResults() async {
@@ -489,23 +525,23 @@ class _QuestionPracticeRunnerState extends ConsumerState<QuestionPracticeRunner>
 
   void _startTimer() {
     _timer?.cancel();
-    final initialRemaining = _remainingSeconds ?? _examDurationSeconds;
+    final initialRemaining = _remainingSeconds.value ?? _examDurationSeconds;
     if (initialRemaining <= 0) {
-      _remainingSeconds = _examDurationSeconds;
+      _remainingSeconds.value = _examDurationSeconds;
     }
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (!mounted || !_isExam || _examSubmitted) {
         timer.cancel();
         return;
       }
-      final remaining = _remainingSeconds ?? _examDurationSeconds;
+      final remaining = _remainingSeconds.value ?? _examDurationSeconds;
       if (remaining <= 1) {
-        setState(() => _remainingSeconds = 0);
+        _remainingSeconds.value = 0;
         timer.cancel();
         unawaited(_submitExam(timeExpired: true));
         return;
       }
-      setState(() => _remainingSeconds = remaining - 1);
+      _remainingSeconds.value = remaining - 1;
       _scheduleExamDraftAutosave();
     });
   }
@@ -515,10 +551,10 @@ class _QuestionPracticeRunnerState extends ConsumerState<QuestionPracticeRunner>
       return;
     }
     _timer?.cancel();
+    if (timeExpired) {
+      _remainingSeconds.value = 0;
+    }
     setState(() {
-      if (timeExpired) {
-        _remainingSeconds = 0;
-      }
       _examSubmitted = true;
       _examSubmitting = true;
     });
@@ -548,9 +584,7 @@ class _QuestionPracticeRunnerState extends ConsumerState<QuestionPracticeRunner>
       await _finish();
       return;
     }
-    setState(() {
-      _index += 1;
-    });
+    _goToQuestion(_index + 1);
     _scheduleExamDraftAutosave(immediate: _isExam);
   }
 
@@ -558,9 +592,7 @@ class _QuestionPracticeRunnerState extends ConsumerState<QuestionPracticeRunner>
     if (_index == 0) {
       return;
     }
-    setState(() {
-      _index -= 1;
-    });
+    _goToQuestion(_index - 1);
     _scheduleExamDraftAutosave(immediate: _isExam);
   }
 
@@ -721,8 +753,8 @@ class _QuestionPracticeRunnerState extends ConsumerState<QuestionPracticeRunner>
     );
   }
 
-  String get _timerText {
-    final seconds = _remainingSeconds ?? _examDurationSeconds;
+  String _timerText(int? remainingSeconds) {
+    final seconds = remainingSeconds ?? _examDurationSeconds;
     final minutes = seconds ~/ 60;
     final rest = seconds % 60;
     return '$minutes:${rest.toString().padLeft(2, '0')}';
@@ -738,7 +770,7 @@ class _QuestionPracticeRunnerState extends ConsumerState<QuestionPracticeRunner>
             entry.key: Map<int, AnswerChoice>.of(entry.value),
       },
       savedAt: DateTime.now(),
-      remainingSeconds: _isExam ? _remainingSeconds : null,
+      remainingSeconds: _isExam ? _remainingSeconds.value : null,
     );
   }
 
@@ -751,7 +783,7 @@ class _QuestionPracticeRunnerState extends ConsumerState<QuestionPracticeRunner>
       unawaited(_saveExamDraft());
       return;
     }
-    final remainingSeconds = _remainingSeconds ?? _examDurationSeconds;
+    final remainingSeconds = _remainingSeconds.value ?? _examDurationSeconds;
     if (remainingSeconds % 10 != 0) {
       return;
     }
@@ -767,7 +799,7 @@ class _QuestionPracticeRunnerState extends ConsumerState<QuestionPracticeRunner>
     try {
       await ref
           .read(progressControllerProvider.notifier)
-          .saveDraft(_currentDraft());
+          .saveDraft(_currentDraft(), debounceRemoteSave: true);
     } catch (_) {
       // Autosave should not interrupt the exam flow.
     }
@@ -897,7 +929,7 @@ class _QuestionPracticeRunnerState extends ConsumerState<QuestionPracticeRunner>
     if (index < 0 || index >= widget.questions.length) {
       return;
     }
-    setState(() => _index = index);
+    _goToQuestion(index);
   }
 
   @override
@@ -906,19 +938,23 @@ class _QuestionPracticeRunnerState extends ConsumerState<QuestionPracticeRunner>
     final selectedAnswer = _selectedAnswers[_index];
     final settings =
         ref.watch(settingsControllerProvider).value ?? AppSettings.defaults();
-    final progress =
-        ref.watch(progressControllerProvider).value ?? ProgressStore.empty();
-    final commentCount = question == null
-        ? 0
-        : progress.commentsByQuestion[question.canonicalId]?.length ?? 0;
     final favoriteStageId = question == null ? null : questionStageId(question);
-    final isFavorite =
-        question != null &&
-        favoriteStageId != null &&
-        progress.isFavorite(
-          stageId: favoriteStageId,
-          questionId: question.canonicalId,
+    final (:commentCount, :isFavorite) = ref.watch(
+      progressControllerProvider.select((async) {
+        final progress = async.value ?? ProgressStore.empty();
+        final questionId = question?.canonicalId;
+        return (
+          commentCount: progress.commentsByQuestion[questionId]?.length ?? 0,
+          isFavorite:
+              questionId != null &&
+              favoriteStageId != null &&
+              progress.isFavorite(
+                stageId: favoriteStageId,
+                questionId: questionId,
+              ),
         );
+      }),
+    );
     final userAsync = ref.watch(accountUserProvider);
     final translations = <TranslationLanguage, _TranslationState>{};
     final retryTranslations = <TranslationLanguage, VoidCallback>{};
@@ -953,7 +989,13 @@ class _QuestionPracticeRunnerState extends ConsumerState<QuestionPracticeRunner>
           if (_isExam)
             Padding(
               padding: const EdgeInsets.only(right: 16),
-              child: Center(child: _TimerBadge(text: _timerText)),
+              child: Center(
+                child: ValueListenableBuilder(
+                  valueListenable: _remainingSeconds,
+                  builder: (context, remainingSeconds, child) =>
+                      _TimerBadge(text: _timerText(remainingSeconds)),
+                ),
+              ),
             ),
           if (question != null && favoriteStageId != null)
             IconButton(

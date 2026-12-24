@@ -49,6 +49,14 @@ class StageScreen extends ConsumerWidget {
     );
     final userAsync = ref.watch(accountUserProvider);
     final user = userAsync.value;
+    if (user != null || section == _StageSection.oneToOne) {
+      // Load the bank while the user picks a set, so that practice opens
+      // without a wait.
+      ref.listen(
+        questionBankProvider(config.bankIdForSection(section)),
+        (previous, next) {},
+      );
+    }
     final progress = ref
         .watch(progressControllerProvider)
         .when(
@@ -505,7 +513,6 @@ class _StageSectionOption extends StatelessWidget {
     return LiquidGlass(
       onTap: onTap,
       padding: const EdgeInsets.all(16),
-      enableBlur: false,
       child: Row(
         children: [
           LiquidIconBadge(icon: section.icon, color: section.color),
@@ -614,7 +621,6 @@ class _PracticeOption extends StatelessWidget {
     return LiquidGlass(
       onTap: onTap,
       padding: const EdgeInsets.all(16),
-      enableBlur: false,
       child: Row(
         children: [
           LiquidIconBadge(

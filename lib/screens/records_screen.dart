@@ -162,7 +162,18 @@ class _RecordDetailScreenState extends ConsumerState<RecordDetailScreen> {
     final record = progress.records
         .where((record) => record.id == widget.recordId)
         .firstOrNull;
-    final banksAsync = ref.watch(questionBanksProvider);
+    final banksAsync = ref.watch(
+      questionBanksProvider(
+        QuestionBankQuery(
+          questionIds: {
+            for (final answer
+                in record?.answers ?? const <PracticeRecordAnswer>[])
+              answer.questionId,
+          },
+          preferredBankId: record?.sessionId.split('|').first,
+        ),
+      ),
+    );
     final settings =
         ref.watch(settingsControllerProvider).value ?? AppSettings.defaults();
 
@@ -250,7 +261,6 @@ class _RecordCard extends StatelessWidget {
     return LiquidGlass(
       onTap: () => context.push('/records/${Uri.encodeComponent(record.id)}'),
       padding: const EdgeInsets.all(16),
-      enableBlur: false,
       child: Row(
         children: [
           const LiquidIconBadge(
@@ -367,7 +377,6 @@ class _SavedAnswerSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     return LiquidGlass(
       padding: const EdgeInsets.all(16),
-      enableBlur: false,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -512,11 +521,9 @@ class _RecordQuestionList extends StatelessWidget {
           ),
           const SizedBox(height: 12),
         ],
-        if (visibleAnswers.length < answers.length)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 12),
-            child: Center(child: CircularProgressIndicator()),
-          ),
+        // Scrolling here adds the next answers at once. A progress indicator
+        // would repaint the page all the time, also while it is off screen.
+        if (visibleAnswers.length < answers.length) const SizedBox(height: 60),
       ],
     );
   }
@@ -584,7 +591,6 @@ class _RecordQuestionCard extends ConsumerWidget {
 
     return LiquidGlass(
       padding: const EdgeInsets.all(16),
-      enableBlur: false,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

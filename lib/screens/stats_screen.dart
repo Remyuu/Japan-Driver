@@ -240,7 +240,6 @@ class _BankProgress extends StatelessWidget {
 
     return LiquidGlass(
       padding: const EdgeInsets.all(16),
-      enableBlur: false,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
