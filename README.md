@@ -30,6 +30,6 @@ At the moment, learning progress, answer history, and question notes are stored 
 
 The product is still under active development. The current version prioritizes the Web experience for question practice, records, and statistics.
 
-All translation switches default to off. The small set of curated Chinese translations lives in `assets/translations_zh.json`; optional `question_zh` and `explanation_zh` fields inside question-bank JSON are also supported. All other translations are generated through Google Cloud Translation Basic v2 and cached locally in the browser by question and target language. See the [translation setup guide](docs/translation_backend.md) for setup and testing.
+All translation switches default to off. Curated Chinese translations are read from the `question_zh`, `explanation_zh`, and `subquestions[].text_zh` fields inside the local question-bank JSON, with a small fallback set in `assets/translations_zh.json`. All other translations are generated through Google Cloud Translation Basic v2 and cached locally in the browser by question and target language. See the [translation setup guide](docs/translation_backend.md) for setup and testing.
 
 The question bank, images, and audio content are currently used only for product validation. Relevant content licenses should be confirmed before public release.

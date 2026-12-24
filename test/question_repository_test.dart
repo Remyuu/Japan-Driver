@@ -148,6 +148,27 @@ void main() {
     );
   });
 
+  test('every question has a complete Chinese translation', () async {
+    final banks = await const QuestionRepository().loadBanks();
+    final untranslated = <String>{
+      for (final bank in banks)
+        for (final question in bank.questions)
+          if (question.questionChinese == null ||
+              (question.explanation.isNotEmpty &&
+                  question.explanationChinese == null) ||
+              question.subquestions.any(
+                (subquestion) => subquestion.textChinese == null,
+              ))
+            question.canonicalId,
+    };
+
+    expect(
+      untranslated,
+      isEmpty,
+      reason: 'Run python3 scripts/apply_chinese_translations.py',
+    );
+  });
+
   test('loads one full bank by id', () async {
     final bank = await const QuestionRepository().loadBank('karimen_1to1');
 
