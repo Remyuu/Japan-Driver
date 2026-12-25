@@ -201,16 +201,15 @@ python3 -m http.server 8787 --directory build/web
 ```bash
 FLUTTER_BIN=/path/to/flutter \
 SSH_KEY=/path/to/key.pem \
-REMOTE=root@example.com \
+REMOTE=user@example.com \
 REMOTE_DIR=/path/on/server \
 ./scripts/deploy_remoooo.sh
 ```
 
 当前默认值定义在 `scripts/deploy_remoooo.sh` 中。
 
-如果需要为 Flutter Web 静态资源设置长期缓存，可将
-`server/nginx-jp-driver-static.inc` include 到站点对应的 Nginx `server`
-块中。该模板让 `/jp-driver/assets/`、`.js`、`.json`、字体和图片走
+脚本以 `remo` 登录并通过 sudo 操作。它还会把 `server/nginx-jp-driver-static.inc`
+上传到 `/etc/nginx/snippets/jp-driver-static.conf`，检查配置后重新加载 Nginx。该配置让 `/jp-driver/assets/`、`.js`、`.json`、字体和图片走
 短期浏览器缓存，同时让 `/jp-driver/index.html`、`main.dart.js` 和
 `flutter_bootstrap.js` 保持 `no-cache`，避免发布后入口和主包被长期缓存。
 
