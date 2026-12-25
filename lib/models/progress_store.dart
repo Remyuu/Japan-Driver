@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'answer_choice.dart';
 import 'practice_draft.dart';
@@ -25,6 +26,28 @@ class QuestionProgress {
   final DateTime lastAnsweredAt;
 
   bool get isWrong => !lastWasCorrect;
+
+  /// Adds the answers that this and [other] each got since [base].
+  QuestionProgress merge(QuestionProgress other, {QuestionProgress? base}) {
+    // Answers are never removed, so a count below the base is out of date.
+    int add(int mine, int theirs, int before) =>
+        math.max<int>(mine, before) + math.max<int>(theirs, before) - before;
+
+    final last = other.lastAnsweredAt.isAfter(lastAnsweredAt) ? other : this;
+    return QuestionProgress(
+      questionId: questionId,
+      attempts: add(attempts, other.attempts, base?.attempts ?? 0),
+      correctCount: add(
+        correctCount,
+        other.correctCount,
+        base?.correctCount ?? 0,
+      ),
+      wrongCount: add(wrongCount, other.wrongCount, base?.wrongCount ?? 0),
+      lastWasCorrect: last.lastWasCorrect,
+      lastAnswer: last.lastAnswer,
+      lastAnsweredAt: last.lastAnsweredAt,
+    );
+  }
 
   Map<String, Object?> toJson() {
     return {
@@ -187,11 +210,13 @@ class ProgressStore {
     );
   }
 
+  static const _maxRecords = 200;
+
   ProgressStore addRecord(PracticeRecord record) {
     return ProgressStore(
       byQuestion: byQuestion,
       drafts: drafts,
-      records: [record, ...records].take(200).toList(growable: false),
+      records: [record, ...records].take(_maxRecords).toList(growable: false),
       commentsByQuestion: commentsByQuestion,
       favoriteQuestionIdsByStage: favoriteQuestionIdsByStage,
     );
@@ -238,6 +263,81 @@ class ProgressStore {
       favoriteQuestionIdsByStage: favoriteQuestionIdsByStage,
     );
   }
+
+  /// Combines the changes that this store and [other] each made to [base], the
+  /// last store that both of them started from.
+  ///
+  /// What one side removed stays removed, unless the other side changed it.
+  ProgressStore merge(ProgressStore other, {required ProgressStore base}) {
+    if (identical(this, base)) {
+      return other;
+    }
+
+    final records = _mergeMaps(
+      _recordsById,
+      other._recordsById,
+      base: base._recordsById,
+    ).values.toList()..sort((a, b) => b.completedAt.compareTo(a.completedAt));
+
+    final comments = _mergeMaps(
+      _commentsById,
+      other._commentsById,
+      base: base._commentsById,
+    ).values.toList()..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    final nextComments = <String, List<QuestionComment>>{};
+    for (final comment in comments) {
+      nextComments.putIfAbsent(comment.questionId, () => []).add(comment);
+    }
+
+    final nextFavorites = <String, Set<String>>{};
+    for (final (stageId, questionId) in _mergeMaps(
+      _favorites,
+      other._favorites,
+      base: base._favorites,
+    ).keys) {
+      nextFavorites.putIfAbsent(stageId, () => {}).add(questionId);
+    }
+
+    return ProgressStore(
+      byQuestion: {
+        ...other.byQuestion,
+        for (final MapEntry(key: questionId, value: mine) in byQuestion.entries)
+          questionId: switch (other.byQuestion[questionId]) {
+            null => mine,
+            final theirs => mine.merge(
+              theirs,
+              base: base.byQuestion[questionId],
+            ),
+          },
+      },
+      drafts: _mergeMaps(
+        drafts,
+        other.drafts,
+        base: base.drafts,
+        isSame: (a, b) => a.savedAt.isAtSameMomentAs(b.savedAt),
+        resolve: (mine, theirs) =>
+            theirs.savedAt.isAfter(mine.savedAt) ? theirs : mine,
+      ),
+      records: records.take(_maxRecords).toList(growable: false),
+      commentsByQuestion: nextComments,
+      favoriteQuestionIdsByStage: nextFavorites,
+    );
+  }
+
+  Map<String, PracticeRecord> get _recordsById => {
+    for (final record in records) record.id: record,
+  };
+
+  Map<String, QuestionComment> get _commentsById => {
+    for (final comments in commentsByQuestion.values)
+      for (final comment in comments) comment.id: comment,
+  };
+
+  Map<(String, String), bool> get _favorites => {
+    for (final MapEntry(key: stageId, value: questionIds)
+        in favoriteQuestionIdsByStage.entries)
+      for (final questionId in questionIds) (stageId, questionId): true,
+  };
 
   String encode() => jsonEncode(toJson());
 
@@ -318,4 +418,43 @@ class ProgressStore {
       },
     );
   }
+}
+
+/// Combines the changes from [base] to [mine] and from [base] to [theirs].
+///
+/// Without [isSame], values with the same key never differ. [resolve] picks a
+/// value when both sides changed it.
+Map<K, V> _mergeMaps<K, V extends Object>(
+  Map<K, V> mine,
+  Map<K, V> theirs, {
+  required Map<K, V> base,
+  bool Function(V a, V b)? isSame,
+  V Function(V mine, V theirs)? resolve,
+}) {
+  bool isUnchanged(K key, V value) {
+    final before = base[key];
+    return before != null && (isSame == null || isSame(before, value));
+  }
+
+  final merged = <K, V>{};
+  for (final key in {...theirs.keys, ...mine.keys}) {
+    final my = mine[key];
+    final their = theirs[key];
+    final value = switch ((my, their)) {
+      (final my?, final their?) =>
+        isUnchanged(key, my)
+            ? their
+            : isUnchanged(key, their) || resolve == null
+            ? my
+            : resolve(my, their),
+      // The side without the value removed it, or never had it.
+      (final only?, null) ||
+      (null, final only?) => isUnchanged(key, only) ? null : only,
+      (null, null) => null,
+    };
+    if (value != null) {
+      merged[key] = value;
+    }
+  }
+  return merged;
 }

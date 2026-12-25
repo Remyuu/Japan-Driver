@@ -7,12 +7,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:japan_driver/app.dart';
+import 'package:japan_driver/models/practice_record.dart';
 import 'package:japan_driver/models/progress_store.dart';
 import 'package:japan_driver/models/question_bank.dart';
+import 'package:japan_driver/models/question_comment.dart';
 import 'package:japan_driver/providers.dart';
 import 'package:japan_driver/screens/practice_screen.dart';
 
 import 'fake_backend.dart';
+import 'page_visibility.dart';
 
 /// Uses the app at random and looks for errors, lost data and stuck screens.
 ///
@@ -207,19 +210,27 @@ class Monkey {
         await _typeText();
       case < 96:
         backend.failureRate = _pick([0, 0, 0.3, 1]);
+        backend.lostResponseRate = _pick([0, 0, 0.3]);
         backend.maxLatency = _pick(const [
           Duration(milliseconds: 100),
           Duration(milliseconds: 800),
           Duration(seconds: 5),
         ]);
         steps.add(
-          'network: ${backend.failureRate} fail, ${backend.maxLatency.inMilliseconds} ms',
+          'network: ${backend.failureRate} fail, '
+          '${backend.lostResponseRate} lost, '
+          '${backend.maxLatency.inMilliseconds} ms',
         );
+      case < 97 when random.nextBool():
+        _saveFromOtherDevice();
       case < 97:
         steps.add('wait 31 minutes');
         await tester.pump(const Duration(minutes: 31));
       case < 98:
         await _settleAndCompare();
+      case < 99:
+        steps.add('hide and show');
+        await hideAndShowPage(tester);
       default:
         steps.add('wait');
         await tester.pump(const Duration(seconds: 3));
@@ -331,6 +342,43 @@ class Monkey {
       fields.first,
       _pick(['メモ', 'long ' * 80, '<b>&"\'😀', '   ']),
     );
+  }
+
+  /// Uses the app on a second device, which has the newest progress.
+  void _saveFromOtherDevice() {
+    steps.add('save from another device');
+    final bank = _pick(banks);
+    final question = _pick(bank.questions);
+    final now = DateTime.now();
+    backend.saveFromOtherDevice('user', (store) {
+      final next = store
+          .recordAnswer(
+            questionId: question.canonicalId,
+            selectedAnswer: question.answer,
+            correctAnswer: question.answer,
+            isCorrectOverride: random.nextBool(),
+          )
+          .addRecord(
+            PracticeRecord(
+              id: 'other-${now.microsecondsSinceEpoch}',
+              sessionId: 'other',
+              title: '',
+              subtitle: '',
+              mode: 'instant',
+              completedAt: now,
+              answers: const [],
+            ),
+          );
+      return next.addComment(
+        QuestionComment(
+          id: 'other-${now.microsecondsSinceEpoch}',
+          questionId: question.canonicalId,
+          text: 'メモ',
+          authorLabel: 'user',
+          createdAt: now,
+        ),
+      );
+    });
   }
 
   /// Closes the page and opens the same address, like a browser refresh.
@@ -447,11 +495,15 @@ class Monkey {
     steps.add('settle');
     backend
       ..failureRate = 0
+      ..lostResponseRate = 0
       ..maxLatency = const Duration(milliseconds: 100);
     // The app waits up to 4 minutes before it uploads again after errors.
     for (var i = 0; i < 100; i += 1) {
       await tester.pump(const Duration(seconds: 3));
     }
+    // Shows what the other device saved.
+    await hideAndShowPage(tester);
+    await tester.pump(const Duration(seconds: 3));
     final spinners = find
         .byWidgetPredicate(
           (widget) => widget is ProgressIndicator && widget.value == null,

@@ -116,6 +116,14 @@ python3 scripts/test_apply_chinese_translations.py
 
 每次上传都会替换该用户的整份数据。因此客户端必须先读取到云端数据，才能修改和上传；读取失败时会自动重试，期间不会上传。所有修改都要经过 `ProgressController._update`，不要直接基于空数据保存。上传失败的修改会保留在页面里，稍后自动重试。
 
+多台设备可以同时使用同一个帐号。客户端上传时用 `baseUpdatedAt` 说明自己是基于哪个版本修改的；如果其他设备已经保存了新版本，后端返回 409 和最新数据，客户端用 `ProgressStore.merge` 把双方的修改合并后重新上传：
+
+- 答题次数相加，收藏、评论和答题记录按各自的增删合并；同一套题的未完成进度以较晚保存的为准。
+- 数据里的 `saveIds` 记录最近的上传。上传成功但响应丢失时，客户端靠它判断后端是否已经保存，避免重复计算答题次数。
+- 页面重新获得焦点时会读取一次最新数据。
+
+不带 `baseUpdatedAt` 的旧版网页仍然可以保存，但会像以前一样覆盖整份数据。新版网页也可以配合没有版本检查的旧后端使用，只是没有冲突保护，所以网页和后端可以按任意顺序部署。
+
 第一次读取不到云端数据时，客户端会将旧版 SharedPreferences 中当前帐号的
 数据上传到后端，成功后删除旧本地副本。
 
@@ -145,6 +153,8 @@ python3 scripts/test_apply_chinese_translations.py
 ```bash
 flutter test test/monkey_test.dart --dart-define=MONKEY_SEEDS=100
 ```
+
+`test/progress_sync_test.dart` 会让三台设备同时随机修改进度，并逐项核对最后的结果，可以用 `--dart-define=SYNC_SEEDS=300` 多跑一些。
 
 失败信息会给出种子编号和最后几步操作。同一个种子每次操作都相同，可以这样重现：
 

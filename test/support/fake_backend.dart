@@ -17,7 +17,7 @@ import 'package:japan_driver/repositories/question_repository.dart';
 import 'package:japan_driver/repositories/translation_repository.dart';
 
 /// The progress API in memory. It keeps what the real server keeps: the last
-/// document that each user uploaded.
+/// document that each user uploaded, and its version.
 class FakeBackend {
   FakeBackend({Random? random}) : random = random ?? Random(1);
 
@@ -25,6 +25,14 @@ class FakeBackend {
 
   /// The stored document of each user, as JSON text.
   final Map<String, String> documents = {};
+
+  /// Counts the saves. The version of each document is its number.
+  int _saveCount = 0;
+  final Map<String, String> _versions = {};
+
+  /// Whether the server refuses saves that are based on an old version. The
+  /// first servers did not.
+  bool checksVersion = true;
 
   /// The signed-in user. It outlives a page reload, like a Firebase session.
   String? userId;
@@ -35,8 +43,13 @@ class FakeBackend {
   /// Extra time to load the progress.
   Duration extraLoadTime = Duration.zero;
 
-  /// The share of progress requests that fail, from 0 to 1.
+  /// The share of progress requests that fail before they reach the server,
+  /// from 0 to 1.
   double failureRate = 0;
+
+  /// The share of progress requests that the server handles, but whose response
+  /// gets lost, from 0 to 1.
+  double lostResponseRate = 0;
 
   int uploadCount = 0;
 
@@ -48,6 +61,23 @@ class FakeBackend {
 
   ProgressStore storeOf(String userId) =>
       ProgressStore.decode(documents[userId]);
+
+  /// Saves a change like another device that has the newest version.
+  void saveFromOtherDevice(
+    String userId,
+    ProgressStore Function(ProgressStore store) change,
+  ) {
+    final saveIds = (jsonDecode(documents[userId] ?? '{}') as Map)['saveIds'];
+    _save(userId, {
+      ...change(storeOf(userId)).toJson(),
+      'saveIds': ['other-$_saveCount', ...?saveIds as List?],
+    });
+  }
+
+  void _save(String userId, Object? data) {
+    documents[userId] = jsonEncode(data);
+    _versions[userId] = '${_saveCount += 1}';
+  }
 
   void signIn(String id) => _userChanges.add(userId = id);
 
@@ -74,20 +104,35 @@ class FakeBackend {
       }
       return http.Response('Bad gateway', 502);
     }
+    final response = await _respond(request);
+    if (random.nextDouble() < lostResponseRate) {
+      throw http.ClientException('The response got lost', request.url);
+    }
+    return response;
+  }
+
+  Future<http.Response> _respond(http.Request request) async {
     final id = request.headers['Authorization']!.replaceFirst('Bearer ', '');
+    http.Response json(int status, String body) =>
+        http.Response.bytes(utf8.encode(body), status);
+    String current() =>
+        '{"data":${documents[id]},"updatedAt":${jsonEncode(_versions[id])}}';
     if (request.method == 'GET') {
       await Future<void>.delayed(extraLoadTime);
-      final document = documents[id];
-      return document == null
-          ? http.Response('{}', 404)
-          : http.Response.bytes(utf8.encode('{"data":$document}'), 200);
+      return documents.containsKey(id) ? json(200, current()) : json(404, '{}');
+    }
+    final body = jsonDecode(request.body) as Map;
+    if (checksVersion &&
+        documents.containsKey(id) &&
+        body.containsKey('baseUpdatedAt') &&
+        body['baseUpdatedAt'] != _versions[id]) {
+      return json(409, current());
     }
     uploadCount += 1;
-    final data = (jsonDecode(request.body) as Map)['data'];
     final before = storeOf(id);
-    documents[id] = jsonEncode(data);
+    _save(id, body['data']);
     onUpload?.call(id, before, storeOf(id));
-    return http.Response('{}', 200);
+    return json(200, jsonEncode({'uid': id, 'updatedAt': _versions[id]}));
   }
 
   /// Makes the app use this backend.

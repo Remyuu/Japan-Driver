@@ -175,7 +175,33 @@ def progress():
         return jsonify(error="invalid_data", message="保存データが正しくありません。"), 400
     encoded = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
     updated_at = datetime.now(timezone.utc).isoformat()
-    with database() as connection:
+    connection = database()
+    try:
+        # Takes the write lock first, so that no other request can save between
+        # the check and the write.
+        connection.execute("BEGIN IMMEDIATE")
+        row = connection.execute(
+            "SELECT data_json, updated_at FROM user_progress WHERE uid = ?",
+            (g.uid,),
+        ).fetchone()
+        # A client that sends "baseUpdatedAt" changed the version that it names.
+        # If another device saved since then, the client gets the newer data to
+        # apply its changes to. Older web pages do not send the field.
+        if (
+            row is not None
+            and "baseUpdatedAt" in payload
+            and payload["baseUpdatedAt"] != row["updated_at"]
+        ):
+            connection.rollback()
+            return (
+                jsonify(
+                    error="conflict",
+                    message="他の端末で更新されました。",
+                    data=json.loads(row["data_json"]),
+                    updatedAt=row["updated_at"],
+                ),
+                409,
+            )
         connection.execute(
             """
             INSERT INTO user_progress (uid, data_json, updated_at)
@@ -186,6 +212,9 @@ def progress():
             """,
             (g.uid, encoded, updated_at),
         )
+        connection.commit()
+    finally:
+        connection.close()
     return jsonify(uid=g.uid, updatedAt=updated_at)
 
 
