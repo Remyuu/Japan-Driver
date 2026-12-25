@@ -133,6 +133,12 @@ python3 scripts/test_apply_chinese_translations.py
 ./scripts/deploy_backend_remoooo.sh
 ```
 
+脚本以 `remo` 登录并通过 sudo 操作，依次构建镜像、在镜像里运行后端测试、备份数据库，然后替换容器。新版本无法启动时会自动换回旧版本。替换期间保存功能会中断几秒，网页会自动重试。
+
+- 数据库在服务器的 `/srv/remoooo/jp-driver-api/data`，每次部署前的备份在 `/srv/remoooo/jp-driver-api/backups`。
+- 上一个版本的容器会保留为 `jp-driver-api-previous`。要手动换回，先删除 `jp-driver-api`，再把它改回原名并启动。
+- nginx 的 `/jp-driver-api/` 规则写在服务器的 `/etc/nginx/snippets/remoooo-apps.conf`，内容与 `server/nginx-jp-driver-api.inc` 相同，脚本不会修改它。
+
 题库内容目前用于私有验证。公开发布前需要确认题目、图片和音频的使用授权。
 
 ## 检查与构建
@@ -195,16 +201,15 @@ python3 -m http.server 8787 --directory build/web
 ```bash
 FLUTTER_BIN=/path/to/flutter \
 SSH_KEY=/path/to/key.pem \
-REMOTE=root@example.com \
+REMOTE=user@example.com \
 REMOTE_DIR=/path/on/server \
 ./scripts/deploy_remoooo.sh
 ```
 
 当前默认值定义在 `scripts/deploy_remoooo.sh` 中。
 
-如果需要为 Flutter Web 静态资源设置长期缓存，可将
-`server/nginx-jp-driver-static.inc` include 到站点对应的 Nginx `server`
-块中。该模板让 `/jp-driver/assets/`、`.js`、`.json`、字体和图片走
+脚本以 `remo` 登录并通过 sudo 操作。它还会把 `server/nginx-jp-driver-static.inc`
+上传到 `/etc/nginx/snippets/jp-driver-static.conf`，检查配置后重新加载 Nginx。该配置让 `/jp-driver/assets/`、`.js`、`.json`、字体和图片走
 短期浏览器缓存，同时让 `/jp-driver/index.html`、`main.dart.js` 和
 `flutter_bootstrap.js` 保持 `no-cache`，避免发布后入口和主包被长期缓存。
 
