@@ -133,6 +133,12 @@ python3 scripts/test_apply_chinese_translations.py
 ./scripts/deploy_backend_remoooo.sh
 ```
 
+脚本以 `remo` 登录并通过 sudo 操作，依次构建镜像、在镜像里运行后端测试、备份数据库，然后替换容器。新版本无法启动时会自动换回旧版本。替换期间保存功能会中断几秒，网页会自动重试。
+
+- 数据库在服务器的 `/srv/remoooo/jp-driver-api/data`，每次部署前的备份在 `/srv/remoooo/jp-driver-api/backups`。
+- 上一个版本的容器会保留为 `jp-driver-api-previous`。要手动换回，先删除 `jp-driver-api`，再把它改回原名并启动。
+- nginx 的 `/jp-driver-api/` 规则写在服务器的 `/etc/nginx/snippets/remoooo-apps.conf`，内容与 `server/nginx-jp-driver-api.inc` 相同，脚本不会修改它。
+
 题库内容目前用于私有验证。公开发布前需要确认题目、图片和音频的使用授权。
 
 ## 检查与构建
